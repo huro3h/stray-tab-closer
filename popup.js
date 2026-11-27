@@ -5,7 +5,6 @@ const $ = (id) => document.getElementById(id);
 let settings = { ...DEFAULTS };
 let currentDomain = null;
 
-// バッジは「見ていない件数」なので、ポップアップを開いた時点で消す。
 chrome.runtime.sendMessage({ type: "clearBadge" }).catch(() => {});
 
 async function load() {
@@ -13,14 +12,11 @@ async function load() {
   $("enabled").checked = settings.enabled;
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  // 新しいタブや chrome-extension:// のページはドメインを持たない扱いにする
-  // (拡張ID や "newtab" を監視対象として登録できてしまうため)。
   currentDomain = isHttpUrl(tab?.url) ? registrableDomain(hostOf(tab?.url)) : null;
   renderSite(hostOf(tab?.url));
   await renderLog();
 }
 
-// ── 現在のサイトを監視対象にするトグル ───────────────────
 function renderSite(host) {
   const box = $("watchThisSite");
   const state = $("siteState");
@@ -42,8 +38,6 @@ function renderSite(host) {
   const matched = settings.sourceDomains.filter((p) => domainMatches(host, p));
   const wildcards = matched.filter((p) => p.includes("*"));
 
-  // ワイルドカード経由で監視されている場合、ここで外すと他のサイトまで巻き込む。
-  // トグルは無効にして、詳細設定へ誘導する。
   if (wildcards.length) {
     box.checked = true;
     box.disabled = true;
@@ -63,8 +57,6 @@ $("watchThisSite").addEventListener("change", async (e) => {
   const set = new Set(settings.sourceDomains);
   if (e.target.checked) set.add(currentDomain);
   else {
-    // サブドメイン指定で登録されている場合も含めて、一致する記述を全部外す。
-    // ワイルドカードはここには来ない (トグルを無効にしてある)。
     for (const p of set) {
       if (p.includes("*")) continue;
       if (domainMatches(currentDomain, p) || domainMatches(p, currentDomain)) set.delete(p);
@@ -81,7 +73,6 @@ $("enabled").addEventListener("change", async (e) => {
   await chrome.storage.sync.set({ enabled: settings.enabled });
 });
 
-// ── 閉じたタブの履歴 ─────────────────────────────────────
 function timeLabel(at) {
   const d = new Date(at);
   return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;

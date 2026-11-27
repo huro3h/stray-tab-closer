@@ -9,9 +9,6 @@ import {
 
 const LOG_LIMIT = 20;
 
-// ── ツールバーアイコン ───────────────────────────────────
-// setIcon の path には getURL で解決した絶対URLを渡す。service worker から
-// 相対パスを渡すと解決先が変わって "Failed to fetch" になることがある。
 function iconSet(suffix) {
   return {
     16: chrome.runtime.getURL(`icons/icon16${suffix}.png`),
@@ -32,11 +29,6 @@ async function refreshActionIcon() {
   });
 }
 
-// ── 監視中のタブ ─────────────────────────────────────────
-// tabId -> { openerUrl, createdAt }。開かれた直後の数秒だけ持つ一時的な状態。
-// service worker は頻繁に落ちるので storage.session にミラーする
-// (session はディスクに書かれず、ブラウザ終了で消える。タブ ID は
-// セッションを跨ぐと無意味になるので session が正しい置き場所)。
 let watching = null;
 
 async function ensureWatching() {
@@ -57,8 +49,6 @@ async function untrack(tabId) {
   persistWatching();
 }
 
-// ── 閉じたタブの記録 ─────────────────────────────────────
-// 「勝手に閉じられた」で終わらせないための履歴。ポップアップから開き直せる。
 async function recordClosed(entry) {
   const { closedLog = [], unseenCount = 0 } = await chrome.storage.session.get({
     closedLog: [],
@@ -70,16 +60,10 @@ async function recordClosed(entry) {
     closedLog: closedLog.slice(0, LOG_LIMIT),
     unseenCount: next,
   });
-  // バッジは「ポップアップで見ていない件数」。履歴の件数とは別に数える。
   chrome.action.setBadgeText({ text: String(next) });
   chrome.action.setBadgeBackgroundColor({ color: "#D93025" });
 }
 
-// ── ブックマーク ─────────────────────────────────────────
-// bookmarks は任意権限。設定がオンでも、権限が無ければ (別の端末から設定だけ
-// 同期されてきた場合など) 使わない。
-// 判定のたびにツリー全体を辿らないよう、登録可能ドメインの Set をメモリに持ち、
-// ブックマークが変わったら捨てる。SW が落ちれば消えるが、作り直すだけでよい。
 let bookmarkCache = null;
 let bookmarkListening = false;
 
@@ -117,7 +101,6 @@ chrome.permissions.onAdded.addListener(invalidateBookmarks);
 chrome.permissions.onRemoved.addListener(invalidateBookmarks);
 listenBookmarks();
 
-// ── 判定と実行 ───────────────────────────────────────────
 async function evaluate(tabId, url, status) {
   const map = await ensureWatching();
   const entry = map[tabId];
@@ -129,8 +112,6 @@ async function evaluate(tabId, url, status) {
     return;
   }
 
-  // 開かれた直後の判定だけに限定する。これが無いと、残したタブの中で
-  // ユーザーが後から踏んだ別ドメインへのリンクまで閉じてしまう。
   if (Date.now() - entry.createdAt > settings.graceMs) {
     untrack(tabId);
     return;
@@ -145,8 +126,6 @@ async function evaluate(tabId, url, status) {
       untrack(tabId);
       return;
     }
-    // 手前に出てきたタブを閉じたときだけ、ジャンプ元へ戻す。裏で開いたタブなら
-    // ユーザーは別の場所を見ているので、フォーカスを動かさない。
     const stoleFocus = tab.active;
     await untrack(tabId);
     await chrome.tabs.remove(tabId).catch(() => {});
@@ -162,16 +141,11 @@ async function evaluate(tabId, url, status) {
     return;
   }
 
-  // 読み込みが終わった時点で残す判断になっているなら、そこから先はユーザーの操作。
-  // about:blank は complete を通過するので、"wait" のうちは監視を続ける
-  // (window.open('') してから location を書き換える広告を取り逃さないため)。
   if (action === "keep" && status === "complete") {
     untrack(tabId);
   }
 }
 
-// 閉じたあとにジャンプ元のタブへ戻す。Chrome も隣のタブを選び直すが、広告が
-// 別ウィンドウで開いた場合など、必ずしも元の場所には戻らないため明示的に指定する。
 async function restoreOpener(openerTabId) {
   if (openerTabId === undefined) return;
   const opener = await chrome.tabs.get(openerTabId).catch(() => null);
@@ -180,9 +154,7 @@ async function restoreOpener(openerTabId) {
   await chrome.windows.update(opener.windowId, { focused: true }).catch(() => {});
 }
 
-// ── タブの発生を捕まえる ─────────────────────────────────
 chrome.tabs.onCreated.addListener(async (tab) => {
-  // openerTabId が無いタブ = ユーザーが自分で開いた新しいタブ。対象外。
   if (tab.openerTabId === undefined) return;
 
   const settings = await getSettings();
@@ -196,7 +168,6 @@ chrome.tabs.onCreated.addListener(async (tab) => {
   map[tab.id] = { openerUrl, openerTabId: tab.openerTabId, createdAt: Date.now() };
   persistWatching();
 
-  // onCreated の時点で行き先が入っていることがある (target=_blank のリンクなど)。
   evaluate(tab.id, tab.pendingUrl || tab.url, tab.status);
 });
 
@@ -209,7 +180,6 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   untrack(tabId);
 });
 
-// ── ポップアップからの操作 ───────────────────────────────
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg?.type === "clearBadge") {
     chrome.action.setBadgeText({ text: "" });
@@ -219,17 +189,12 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   return false;
 });
 
-// ── 状態の同期 ───────────────────────────────────────────
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== "sync") return;
   if (changes.enabled) refreshActionIcon();
 });
 
-// 既定値は getSettings() の chrome.storage.sync.get(DEFAULTS) が毎回補うので、
-// インストール時に storage へ書き込む必要はない。書き込むと、直後にユーザーや
-// 別コンテキストが行う設定変更と競合して上書きしてしまう。
 chrome.runtime.onInstalled.addListener(refreshActionIcon);
 chrome.runtime.onStartup.addListener(refreshActionIcon);
 
-// service worker は落ちて起き直るので、起き直すたびに現在の状態へ揃える。
 refreshActionIcon();

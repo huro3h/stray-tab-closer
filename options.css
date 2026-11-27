@@ -78,7 +78,6 @@ input[type="number"]:focus {
   font-size: 13px;
 }
 
-/* チェックボックスの説明。ラベルの文字の位置にそろえる */
 .check + .hint {
   margin: 4px 0 0 28px;
 }
@@ -120,8 +119,6 @@ input[type="number"]:focus {
   color: var(--accent);
 }
 
-/* コードと説明を2列で揃える。li を display: contents にして ul 側のグリッドに
-   参加させると、各行の code が中身なりの幅のまま列だけ揃う。 */
 .syntax {
   display: grid;
   grid-template-columns: max-content 1fr;

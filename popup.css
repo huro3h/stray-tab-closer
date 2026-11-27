@@ -54,7 +54,6 @@ body {
   color: var(--fg);
 }
 
-/* トグルスイッチ */
 .switch {
   position: relative;
   display: inline-block;
@@ -144,7 +143,6 @@ body {
   color: var(--muted);
 }
 
-/* 閉じたタブの履歴 */
 .log {
   margin: 8px 0 0;
   padding: 0;
